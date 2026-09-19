@@ -1,5 +1,7 @@
 .gradle
+**/.gradle/
 build/
+**/build/
 bin/
 run/
 out/
