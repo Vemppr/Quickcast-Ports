@@ -1,4 +1,8 @@
-# QuickCast PvP
+<div align="center">
+  <img src="logo.png" width="160" height="160" alt="QuickCast PvP Logo">
+  <h1>QuickCast PvP</h1>
+  <p><b>Lightning-fast, desync-free hotbar casting for competitive Minecraft PvP.</b></p>
+</div>
 
 **QuickCast PvP** is a lightweight, high-performance client-side Fabric mod for Minecraft 26.3 ("Wilderness Bound"). It enables players to bind keys or mouse buttons to instantly select, cast/use/place, and restore items from their hotbar in a single seamless action within 1–2 client ticks.
 
