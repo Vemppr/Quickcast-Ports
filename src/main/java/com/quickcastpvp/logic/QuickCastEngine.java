@@ -24,6 +24,11 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 public class QuickCastEngine {
+    private final MinecraftInventoryAdapter cachedAdapter = new MinecraftInventoryAdapter(null);
+    private MinecraftInventoryAdapter getAdapter(net.minecraft.client.player.LocalPlayer p) {
+        cachedAdapter.player = p;
+        return cachedAdapter;
+    }
     public static final long MAX_HOLD_DURATION_NS = 3_000_000_000L; // 3 seconds max hold window
 
     private final CooldownTracker cooldownTracker;
@@ -305,7 +310,7 @@ public class QuickCastEngine {
             return;
         }
 
-        InventoryAdapter adapter = new MinecraftInventoryAdapter(client.player);
+        InventoryAdapter adapter = getAdapter(client.player);
         int foundSlot = findHotbarSlot(adapter, action);
         if (foundSlot == -1) {
             cooldownTracker.triggerMiss();
@@ -359,7 +364,7 @@ public class QuickCastEngine {
             return;
         }
 
-        InventoryAdapter adapter = new MinecraftInventoryAdapter(client.player);
+        InventoryAdapter adapter = getAdapter(client.player);
         int currentSlot = adapter.getSelectedSlot();
 
         // Check if player changed slots mid-hold or timed out
@@ -417,7 +422,7 @@ public class QuickCastEngine {
         }
 
         // 6. Hotbar search (slots 0..8 only)
-        InventoryAdapter adapter = new MinecraftInventoryAdapter(client.player);
+        InventoryAdapter adapter = getAdapter(client.player);
         int foundSlot = findHotbarSlot(adapter, action);
         if (foundSlot == -1) {
             cooldownTracker.triggerMiss();
@@ -510,7 +515,7 @@ public class QuickCastEngine {
 
     public void onClientTick(Minecraft client) {
         if (client.player != null) {
-            tick(new MinecraftInventoryAdapter(client.player));
+            tick(getAdapter(client.player));
         } else {
             resetRestoreState();
             cancelHold(null, false);
@@ -552,7 +557,7 @@ public class QuickCastEngine {
      * Live Minecraft InventoryAdapter delegating to LocalPlayer.
      */
     public static class MinecraftInventoryAdapter implements InventoryAdapter {
-        private final net.minecraft.client.player.LocalPlayer player;
+        public net.minecraft.client.player.LocalPlayer player;
 
         public MinecraftInventoryAdapter(net.minecraft.client.player.LocalPlayer player) {
             this.player = player;
