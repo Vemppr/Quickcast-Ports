@@ -82,9 +82,14 @@ public class ProfileManager {
         try {
             String json = Files.readString(targetPath);
             QuickCastConfig.MigrationResult result = QuickCastConfig.loadAndMigrate(json);
+            QuickCastConfig previous = QuickCastConfig.get();
             QuickCastConfig.setInstance(result.config());
-            // Overwrite active config file and persist immediately
-            QuickCastConfig.save();
+            try {
+                QuickCastConfig.saveToFile(QuickCastConfig.getConfigFile());
+            } catch (Exception writeError) {
+                QuickCastConfig.setInstance(previous);
+                throw writeError;
+            }
             LOGGER.info("[QuickCast PvP] Successfully loaded profile '{}' (version {}).",
                     safeName, result.config().configVersion);
             return true;

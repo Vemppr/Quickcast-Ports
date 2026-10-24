@@ -5,10 +5,12 @@
   "name": "QuickCast PvP",
   "description": "Instantly switch to, cast/use/place, and restore Ender Pearls, Wind Charges, and End Crystals from your hotbar with cooldowns and in-game config.",
   "authors": [
-    "QuickCast Team"
+    "modclaim"
   ],
   "contact": {
-    "homepage": "https://github.com/quickcastpvp/quickcastpvp"
+    "homepage": "https://modrinth.com/mod/quickcast-pvp",
+    "sources": "https://github.com/modclaim/QuickCast-PvP",
+    "issues": "https://github.com/modclaim/QuickCast-PvP/issues"
   },
   "license": "MIT",
   "icon": "assets/quickcastpvp/icon.png",
@@ -24,8 +26,9 @@
   "depends": {
     "fabricloader": ">=0.19.5",
     "minecraft": "~26.3",
-    "fabric-api": "*",
-    "yet_another_config_lib_v3": "*"
+    "fabric-api": ">=0.161.0+26.3",
+    "yet_another_config_lib_v3": ">=3.9.6",
+    "java": ">=25"
   },
   "suggests": {
     "modmenu": "*"

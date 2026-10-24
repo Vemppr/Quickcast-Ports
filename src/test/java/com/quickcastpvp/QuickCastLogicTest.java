@@ -290,25 +290,26 @@ class QuickCastLogicTest {
     }
 
     @Test
-    @DisplayName("Hold and release mode cancels after 3 seconds window")
-    void testHoldAndReleaseTimeout() {
-        testInventory.setSelectedSlot(0);
-        testInventory.setItem(3, QuickCastAction.PEARL);
-
-        long t0 = 10_000_000_000L;
-        // Simulate startHold
-        engine.cancelHold(null, false);
-        // Inject hold state
+    @DisplayName("Real pending hold expires after three seconds and restores its original slot")
+    void testHoldAndReleaseTimeout() throws Exception {
+        long start = 10_000_000_000L;
+        setHoldField("isHolding", true);
+        setHoldField("heldAction", QuickCastAction.PEARL);
+        setHoldField("holdStartNs", start);
+        setHoldField("holdOriginalSlot", 0);
+        setHoldField("holdSwitchedSlot", 3);
         testInventory.setSelectedSlot(3);
-        engine.tick(testInventory, t0); // start
+        engine.tick(testInventory, start + 2_000_000_000L);
+        assertTrue(engine.isHolding());
+        engine.tick(testInventory, start + 3_500_000_000L);
+        assertFalse(engine.isHolding());
+        assertEquals(0, testInventory.getSelectedSlot());
+    }
 
-        // Manually trigger hold state for testing
-        // Simulate within 3s
-        assertDoesNotThrow(() -> engine.tick(testInventory, t0 + 2_000_000_000L));
-
-        // Advance past 3s
-        engine.tick(testInventory, t0 + 3_500_000_000L);
-        assertFalse(engine.isHolding(), "Hold should expire and cancel after 3 seconds");
+    private void setHoldField(String name, Object value) throws Exception {
+        var field = QuickCastEngine.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(engine, value);
     }
 
     @Test
@@ -317,6 +318,64 @@ class QuickCastLogicTest {
         assertEquals("pvp_test_1", ProfileManager.sanitizeName("pvp test #1"));
         assertEquals("ranked_pvp-2026.cfg", ProfileManager.sanitizeName("ranked_pvp-2026.cfg"));
         assertEquals("custom_profile", ProfileManager.sanitizeName("  custom/profile!  "));
+    }
+
+    @Test
+    void negativeMonotonicOriginAndOverflowAreSupported() {
+        CooldownTracker tracker = new CooldownTracker();
+        assertTrue(tracker.canAct(-1_000_000_000L));
+        tracker.triggerSuccess(Long.MAX_VALUE - 10_000_000L, 50);
+        assertFalse(tracker.canAct(Long.MAX_VALUE - 1));
+        assertTrue(tracker.canAct(Long.MIN_VALUE + 40_000_000L));
+        tracker.reset();
+        assertTrue(tracker.canAct(Long.MIN_VALUE));
+    }
+
+    @Test
+    void completedRestoreClearsAllState() {
+        engine.scheduleRestore(1, 4);
+        testInventory.setSelectedSlot(4);
+        engine.tick(testInventory);
+        assertEquals(1, testInventory.getSelectedSlot());
+        assertEquals(-1, engine.getPendingOriginalSlot());
+        assertEquals(-1, engine.getExpectedSwitchedSlot());
+        assertEquals(0, engine.getRestoreTickCountdown());
+    }
+
+    @Test
+    void failedUseRestoresEvenWhenKeepNewSlotIsConfigured() {
+        QuickCastConfig config = QuickCastConfig.get();
+        config.afterUseBehavior = AfterUseBehavior.KEEP_NEW_SLOT;
+        testInventory.setSelectedSlot(5);
+        engine.finishAttempt(config, 2, 5, false, QuickCastAction.PEARL);
+        assertTrue(engine.isPendingRestore());
+        engine.tick(testInventory);
+        assertEquals(2, testInventory.getSelectedSlot());
+    }
+
+    @Test
+    void successfulKeepNewSlotDoesNotScheduleRestore() {
+        QuickCastConfig config = QuickCastConfig.get();
+        config.afterUseBehavior = AfterUseBehavior.KEEP_NEW_SLOT;
+        engine.finishAttempt(config, 2, 5, true, QuickCastAction.PEARL);
+        assertFalse(engine.isPendingRestore());
+    }
+
+    @Test
+    void corruptProfilesCannotSilentlyReplaceActiveSettingsWithDefaults() {
+        assertThrows(IllegalArgumentException.class, () -> QuickCastConfig.loadAndMigrate("{ broken :::: "));
+        assertThrows(IllegalArgumentException.class, () -> QuickCastConfig.loadAndMigrate("null"));
+        assertThrows(IllegalArgumentException.class, () -> QuickCastConfig.loadAndMigrate("[]"));
+        assertThrows(IllegalArgumentException.class, () -> QuickCastConfig.loadAndMigrate(""));
+    }
+
+    @Test
+    void failedProfileWriteIsReported() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("quickcast-save-test");
+        java.nio.file.Path blocker = dir.resolve("blocker");
+        java.nio.file.Files.writeString(blocker, "existing");
+        assertThrows(java.io.IOException.class, () -> QuickCastConfig.saveToFile(blocker.resolve("profile.json")));
+        assertEquals("existing", java.nio.file.Files.readString(blocker));
     }
 
     /**

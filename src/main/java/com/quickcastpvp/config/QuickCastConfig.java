@@ -10,6 +10,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.Reader;
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -122,24 +125,34 @@ public class QuickCastConfig {
         } catch (Exception e) {
             LOGGER.error("[QuickCast PvP] Failed to read config file. Reverting to defaults to prevent crash.", e);
             INSTANCE = new QuickCastConfig();
+            try {
+                Files.copy(configFile, configFile.resolveSibling(configFile.getFileName() + ".corrupt." + System.currentTimeMillis() + ".bak"));
+                save();
+            } catch (IOException backupError) {
+                LOGGER.error("Could not back up corrupt configuration; preserving the original", backupError);
+            }
         }
     }
 
     public static void save() {
-        saveToFile(getConfigFile());
+        try { saveToFile(getConfigFile()); }
+        catch (IOException e) { LOGGER.error("Failed to save active configuration", e); }
     }
 
-    public static void saveToFile(Path targetPath) {
+    public static void saveToFile(Path targetPath) throws IOException {
+        Path target = targetPath.toAbsolutePath();
+        Files.createDirectories(target.getParent());
+        Path temporary = Files.createTempFile(target.getParent(), "quickcastpvp-", ".tmp");
         try {
-            Path parent = targetPath.getParent();
-            if (parent != null && !Files.exists(parent)) {
-                Files.createDirectories(parent);
+            INSTANCE.validateAndSanitize();
+            Files.writeString(temporary, GSON.toJson(INSTANCE));
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
             }
-            try (Writer writer = Files.newBufferedWriter(targetPath)) {
-                GSON.toJson(INSTANCE, writer);
-            }
-        } catch (Exception e) {
-            LOGGER.error("[QuickCast PvP] Failed to save config file: {}", targetPath, e);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
 
@@ -150,8 +163,7 @@ public class QuickCastConfig {
      */
     public static MigrationResult loadAndMigrate(String json) {
         if (json == null || json.trim().isEmpty()) {
-            QuickCastConfig def = new QuickCastConfig();
-            return new MigrationResult(def, false, CURRENT_CONFIG_VERSION);
+            throw new IllegalArgumentException("Configuration must contain a JSON object");
         }
 
         JsonObject root;
@@ -159,8 +171,7 @@ public class QuickCastConfig {
             root = JsonParser.parseString(json).getAsJsonObject();
         } catch (Exception e) {
             LOGGER.warn("[QuickCast PvP] Corrupt JSON encountered. Falling back to defaults.", e);
-            QuickCastConfig def = new QuickCastConfig();
-            return new MigrationResult(def, false, CURRENT_CONFIG_VERSION);
+            throw new IllegalArgumentException("Configuration must contain a JSON object");
         }
 
         int originalVersion = 1;

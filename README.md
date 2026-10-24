@@ -6,7 +6,7 @@
 
 **QuickCast PvP** is a lightweight, high-performance client-side Fabric mod for Minecraft 26.3 ("Wilderness Bound"). It enables players to bind keys or mouse buttons to instantly select, cast/use/place, and restore items from their hotbar in a single seamless action within 1–2 client ticks.
 
-Designed specifically for competitive PvP environments, QuickCast PvP introduces zero custom packets, respects all vanilla cooldown and reach constraints, and operates with monotonic nanosecond precision to prevent desynchronization or misfires.
+Designed specifically for competitive PvP environments, QuickCast PvP introduces no custom packet types, respects all vanilla cooldown and reach constraints, and operates with monotonic nanosecond precision to prevent desynchronization or misfires.
 
 ---
 
@@ -29,7 +29,7 @@ Designed specifically for competitive PvP environments, QuickCast PvP introduces
 - **Latency-Aware Safety Guard**:
   - Configurable ping ceiling (`highPingGuardMs`, default 250 ms, 0 = disabled).
   - Protects against slot desync on unstable connections by preventing casts when real-time latency (`PlayerInfo.getLatency()`) exceeds your limit.
-  - Automatically bypasses latency checks on singleplayer and LAN worlds.
+  - Automatically bypasses latency checks on the local integrated-server client (singleplayer or LAN host).
 - **Keybind Conflict Detection**:
   - Scans all vanilla and modded `KeyMapping` entries at startup and runtime.
   - Logs warnings to console, notifies the player once via action bar if a conflict occurs, and displays real-time warning banners in the YACL config screen.
@@ -67,7 +67,7 @@ Designed specifically for competitive PvP environments, QuickCast PvP introduces
 - **Optional Dependencies**:
   - [Mod Menu](https://modrinth.com/mod/modmenu) (`21.0.0-beta.1` or newer) for access via the "Mods" screen.
 
-Drop `quickcastpvp-1.0.1.jar` and required dependencies into your `.minecraft/mods` directory.
+Drop `quickcastpvp-1.0.3.jar` and required dependencies into your `.minecraft/mods` directory.
 
 ---
 
@@ -164,9 +164,26 @@ QuickCast PvP provides client-side commands:
 To compile the mod from source:
 
 ```bash
-git clone https://github.com/quickcastpvp/quickcastpvp.git
+git clone https://github.com/modclaim/quickcast-pvp.git
 cd quickcastpvp
 ./gradlew build
 ```
 
-The compiled artifact will be located at `build/libs/quickcastpvp-1.0.1.jar`.
+The compiled artifact will be located at `build/libs/quickcastpvp-1.0.3.jar`.
+
+## Maintenance release 1.0.3
+
+- Restores the previous hotbar slot on the next client tick, after giving vanilla use a full tick to synchronize. Pending casts cannot overwrite each other.
+- Failed vanilla interactions use miss feedback/cooldown, restore the original slot and do not display a success or low-stock message.
+- Held casts cancel when a blocking screen opens or the player becomes unavailable. On release, enabled settings, item identity, latency and the current crystal target are revalidated.
+- Monotonic cooldowns support arbitrary clock origins and counter wraparound.
+- Configuration/profile saves replace files atomically when supported. Invalid profiles cannot silently replace the active settings with defaults; corrupt active configurations are backed up.
+- JDK 25 is selected through Gradle's Java toolchain. Run `./gradlew clean build` for regression tests and release JARs.
+
+This artifact targets Minecraft **26.3** only. Historical ports in `versions/` and `platforms/` are separate sources and are not represented as tested by this release. A successful client interaction is a local prediction; multiplayer servers remain authoritative. No server-specific anticheat acceptance is claimed.
+
+AI assisted this maintenance update, regression tests and documentation. The mod does not use an AI service at runtime.
+
+### Combined client smoke test
+
+With the sibling `fps booster` and `MoreEnchanted` projects built, run `./gradlew runSmokeClient`. The separate `src/smokeclient` harness opens both settings screens, captures screenshots, loads a copy of the regression world, exercises the real pearl keybind against the integrated server, checks server inventory consumption and slot restoration, then disconnects and closes. Test code is excluded from release JARs.

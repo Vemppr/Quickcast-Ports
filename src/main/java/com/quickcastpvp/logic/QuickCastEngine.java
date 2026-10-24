@@ -25,13 +25,16 @@ import net.minecraft.world.phys.HitResult;
 
 public class QuickCastEngine {
     private final MinecraftInventoryAdapter cachedAdapter = new MinecraftInventoryAdapter(null);
-    private MinecraftInventoryAdapter getAdapter(net.minecraft.client.player.LocalPlayer p) {
-        cachedAdapter.player = p;
+
+    private MinecraftInventoryAdapter getAdapter(net.minecraft.client.player.LocalPlayer player) {
+        cachedAdapter.player = player;
         return cachedAdapter;
     }
+
     public static final long MAX_HOLD_DURATION_NS = 3_000_000_000L; // 3 seconds max hold window
 
     private final CooldownTracker cooldownTracker;
+    private Object sessionPlayer;
 
     // State machine for slot restore
     private boolean pendingRestore = false;
@@ -147,13 +150,15 @@ public class QuickCastEngine {
 
         restoreTickCountdown--;
         if (restoreTickCountdown <= 0) {
-            pendingRestore = false;
+            int originalSlot = pendingOriginalSlot;
+            int switchedSlot = expectedSwitchedSlot;
+            resetRestoreState();
             if (inventory != null) {
                 int currentSlot = inventory.getSelectedSlot();
                 // Avoid fighting player's own input:
                 // Only restore if the player hasn't manually selected another slot
-                if (currentSlot == expectedSwitchedSlot) {
-                    inventory.setSelectedSlot(pendingOriginalSlot);
+                if (currentSlot == switchedSlot) {
+                    inventory.setSelectedSlot(originalSlot);
                 }
             }
         }
@@ -296,10 +301,11 @@ public class QuickCastEngine {
     public void startHold(Minecraft client, QuickCastAction action) {
         QuickCastConfig config = QuickCastConfig.get();
 
+        if (client == null || action == null || isHolding || pendingRestore) return;
         if (isScreenBlocking(client, config.allowWhileScreenOpen)) return;
         if (!config.isActionEnabled(action)) return;
         if (client.player == null || client.level == null || client.gameMode == null) return;
-        if (client.player.isSpectator()) return;
+        if (client.player.isSpectator() || !client.player.isAlive() || client.player.isUsingItem()) return;
         if (!cooldownTracker.canAct()) return;
 
         // Latency Guard check
@@ -359,7 +365,7 @@ public class QuickCastEngine {
         QuickCastConfig config = QuickCastConfig.get();
         long now = System.nanoTime();
 
-        if (client.player == null || client.level == null || client.gameMode == null) {
+        if (client == null || client.player == null || client.level == null || client.gameMode == null) {
             cancelHold(null, false);
             return;
         }
@@ -371,6 +377,24 @@ public class QuickCastEngine {
         if (currentSlot != holdSwitchedSlot || now - holdStartNs > MAX_HOLD_DURATION_NS) {
             cancelHold(adapter, currentSlot == holdSwitchedSlot);
             return;
+        }
+
+        if (isScreenBlocking(client, config.allowWhileScreenOpen) || !config.isActionEnabled(action)
+                || client.player.isSpectator() || !client.player.isAlive() || client.player.isUsingItem()
+                || !cooldownTracker.canAct()
+                || (config.highPingGuardMs > 0 && getPlayerLatencyMs(client) > config.highPingGuardMs)
+                || !adapter.isItemInSlot(holdSwitchedSlot, action)) {
+            cancelHold(adapter, true);
+            return;
+        }
+        // Revalidate the current crosshair instead of using a stale block captured seconds ago.
+        if (action == QuickCastAction.END_CRYSTAL) {
+            if (!(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+                    || !canPlaceEndCrystal(client, hit, config.endCrystal.crystalPlaceMode)) {
+                cancelHold(adapter, true);
+                return;
+            }
+            holdCrystalTarget = hit;
         }
 
         // Trigger action
@@ -390,6 +414,8 @@ public class QuickCastEngine {
     public void execute(Minecraft client, QuickCastAction action) {
         QuickCastConfig config = QuickCastConfig.get();
 
+        if (client == null || action == null || isHolding || pendingRestore) return;
+
         // 1. Screen check
         if (isScreenBlocking(client, config.allowWhileScreenOpen)) {
             return;
@@ -404,7 +430,7 @@ public class QuickCastEngine {
         if (client.player == null || client.level == null || client.gameMode == null) {
             return;
         }
-        if (client.player.isSpectator()) {
+        if (client.player.isSpectator() || !client.player.isAlive() || client.player.isUsingItem()) {
             return;
         }
 
@@ -467,16 +493,17 @@ public class QuickCastEngine {
             BlockHitResult crystalTarget
     ) {
         ItemStack heldStack = client.player.getInventory().getItem(targetSlot);
+        InteractionResult result;
 
         if (action == QuickCastAction.END_CRYSTAL) {
-            InteractionResult result = client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, crystalTarget);
+            result = client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, crystalTarget);
             if (result instanceof InteractionResult.Success success) {
                 if (success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
                     client.player.swing(InteractionHand.MAIN_HAND, heldStack.getInteractAnimation(), false);
                 }
             }
         } else {
-            InteractionResult result = client.gameMode.useItem(client.player, InteractionHand.MAIN_HAND);
+            result = client.gameMode.useItem(client.player, InteractionHand.MAIN_HAND);
             if (result instanceof InteractionResult.Success success) {
                 if (success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
                     client.player.swing(InteractionHand.MAIN_HAND, heldStack.getInteractAnimation(), false);
@@ -485,9 +512,12 @@ public class QuickCastEngine {
             }
         }
 
-        // Consume per-action cooldown override or global cooldown
-        int cooldown = config.getEffectiveCooldownMs(action);
-        cooldownTracker.triggerSuccess(cooldown);
+        boolean accepted = result.consumesAction();
+        finishAttempt(config, originalSlot, targetSlot, accepted, action);
+        if (!accepted) {
+            dispatchFeedback(client, Component.translatable("quickcastpvp.feedback.use_failed"), false);
+            return;
+        }
 
         // Success feedback
         dispatchFeedback(client, Component.translatable(action.getSuccessMessageKey()), true);
@@ -505,8 +535,14 @@ public class QuickCastEngine {
             }
         }
 
-        // Restore handling
-        if (config.afterUseBehavior == AfterUseBehavior.RESTORE && originalSlot != targetSlot) {
+    }
+
+    /** Shared completion policy: failed vanilla interactions never claim success. */
+    public void finishAttempt(QuickCastConfig config, int originalSlot, int targetSlot,
+                              boolean accepted, QuickCastAction action) {
+        if (accepted) cooldownTracker.triggerSuccess(config.getEffectiveCooldownMs(action));
+        else cooldownTracker.triggerMiss();
+        if ((!accepted || config.afterUseBehavior == AfterUseBehavior.RESTORE) && originalSlot != targetSlot) {
             scheduleRestore(originalSlot, targetSlot);
         } else {
             resetRestoreState();
@@ -514,12 +550,26 @@ public class QuickCastEngine {
     }
 
     public void onClientTick(Minecraft client) {
-        if (client.player != null) {
-            tick(getAdapter(client.player));
-        } else {
+        if (client == null || client.player == null || client.level == null) {
             resetRestoreState();
             cancelHold(null, false);
+            cooldownTracker.reset();
+            sessionPlayer = null;
+            cachedAdapter.player = null;
+            return;
         }
+        if (sessionPlayer != client.player) {
+            resetRestoreState();
+            cancelHold(null, false);
+            cooldownTracker.reset();
+            sessionPlayer = client.player;
+        }
+        InventoryAdapter inventory = getAdapter(client.player);
+        if (isHolding && (isScreenBlocking(client, QuickCastConfig.get().allowWhileScreenOpen)
+                || !client.player.isAlive() || client.player.isSpectator())) {
+            cancelHold(inventory, true);
+        }
+        tick(inventory);
     }
 
     public static void showActionBarFeedback(Minecraft client, Component message) {
@@ -557,7 +607,7 @@ public class QuickCastEngine {
      * Live Minecraft InventoryAdapter delegating to LocalPlayer.
      */
     public static class MinecraftInventoryAdapter implements InventoryAdapter {
-        public net.minecraft.client.player.LocalPlayer player;
+        private net.minecraft.client.player.LocalPlayer player;
 
         public MinecraftInventoryAdapter(net.minecraft.client.player.LocalPlayer player) {
             this.player = player;

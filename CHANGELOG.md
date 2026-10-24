@@ -5,6 +5,21 @@ All notable changes to **QuickCast PvP** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-10-24
+
+- Preserve the 1.0.2 cached inventory adapter optimization and clear its player reference on disconnect.
+- Handle hold/release taps completed between two client ticks.
+
+- Preserve one full client tick before restoring hotbar selection.
+- Prevent pending casts/holds from overwriting one another; recheck held casts on release and screen changes.
+- Only claim local success when vanilla consumes the interaction; failures use a miss cooldown and restore selection.
+- Revalidate the current crystal target and selected item on release.
+- Support negative monotonic clock origins and deadline wraparound.
+- Clear completed restore/session state.
+- Write configs/profiles atomically, preserve corrupt files and report failed profile writes.
+- Replace a vacuous hold-timeout test and expand regression coverage.
+- Declare Minecraft 26.3, Java 25 and required dependencies accurately.
+
 ## [1.0.1] - 2026-09-19
 
 ### Added

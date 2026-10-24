@@ -59,6 +59,7 @@ public class QuickCastKeybinds {
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            engine.onClientTick(client);
             // Process Ender Pearl
             processKey(client, engine, QuickCastAction.PEARL, keyPearl, wasPearlDown, isDown -> wasPearlDown = isDown);
 
@@ -75,8 +76,7 @@ public class QuickCastKeybinds {
                 }
             }
 
-            // Drive tick transitions (such as slot restore and hold timeout)
-            engine.onClientTick(client);
+
         });
     }
 
@@ -92,14 +92,16 @@ public class QuickCastKeybinds {
 
         boolean isDown = key.isDown();
 
-        // Key-down edge (consumeClick is true on initial press)
+        // A quick tap may be fully released between client ticks.
+        boolean clicked = false;
         while (key.consumeClick()) {
+            clicked = true;
             KeyConflictDetector.checkOneTimePressNotice(client, action, key);
             engine.onKeyDown(client, action);
         }
 
         // Key-up edge (was down, now released)
-        if (wasDown && !isDown) {
+        if ((wasDown || clicked) && !isDown) {
             engine.onKeyUp(client, action);
         }
 

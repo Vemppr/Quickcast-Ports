@@ -59,6 +59,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
     withSourcesJar()
     sourceCompatibility = JavaVersion.toVersion(25)
     targetCompatibility = JavaVersion.toVersion(25)
@@ -66,4 +67,7 @@ java {
 
 test {
     useJUnitPlatform()
+    maxHeapSize = "256m"
 }
+
+apply from: "client-smoke.gradle"
