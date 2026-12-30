@@ -5,7 +5,9 @@
   "name": "QuickCast PvP",
   "description": "Instantly switch to, cast/use/place, and restore Ender Pearls, Wind Charges, and End Crystals from your hotbar with cooldowns and in-game config.",
   "authors": [
-    "modclaim",
+    "modclaim"
+  ],
+  "contributors": [
     "Vemppr"
   ],
   "contact": {

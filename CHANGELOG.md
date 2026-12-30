@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.0.4] - 2026-12-30
 
-Credit to [@Vemppr](https://github.com/Vemppr) for submitting the following change:
+Credit to [@Vemppr](https://github.com/Vemppr) for submitting the following change in [#1](https://github.com/modclaim/quickcast-pvp/pull/1):
 - Updated for Minecraft Java Edition `26.4.1` ("Deep Freeze - Hotfix") on Fabric Loader `0.20.1+` and Java `25`.
 
 ## [1.0.3] - 2026-10-24
